@@ -5,6 +5,16 @@
  * lost at any moment. This module polls a plain text file and executes every
  * line of it as a server command, then empties the file. It is only a control
  * channel for local debugging, it never touches gameplay state on its own.
+ *
+ * Cross-platform notes (Windows and Linux servers):
+ *  - The default path "cmd.txt" is relative. SourceMod resolves relative
+ *    paths against the game directory on both operating systems, so the same
+ *    plugin and config work everywhere (Windows test server:
+ *    D:\nmrih\nmrih\cmd.txt, Linux: <install>/nmrih/cmd.txt).
+ *  - Backslashes in the configured path are converted to forward slashes
+ *    before use. Both operating systems accept "/" as a separator, so a
+ *    config written for one system keeps working on the other.
+ *  - Absolute paths are still honored (e.g. D:/nmrih/cmd.txt on Windows).
  */
 
 #define FILE_CMD_MAX_LINE 1024
@@ -12,10 +22,11 @@
 ConVar g_cvFileCmdPath;
 ConVar g_cvFileCmdDebug;
 Handle g_hFileCmdTimer = INVALID_HANDLE;
+bool g_bFileCmdTruncateWarned = false;
 
 void NMRiH_FileCmd_OnPluginStart()
 {
-	g_cvFileCmdPath = CreateConVar("nm_filecmd_path", "D:\\nmrih\\cmd.txt", "Path of the file polled for console commands.", FCVAR_NONE);
+	g_cvFileCmdPath = CreateConVar("nm_filecmd_path", "cmd.txt", "Path of the file polled for console commands. Relative paths resolve against the game directory; backslashes are treated as forward slashes.", FCVAR_NONE);
 	g_cvFileCmdDebug = CreateConVar("nm_filecmd_debug", "1", "Print executed file commands to the server console.", FCVAR_NONE);
 
 	RegAdminCmd("sm_filecmd", Cmd_FileCmd, ADMFLAG_ROOT, "sm_filecmd <command...> | sm_filecmd status");
@@ -25,6 +36,22 @@ void NMRiH_FileCmd_OnPluginStart()
 void NMRiH_FileCmd_OnMapStart()
 {
 	NMRiH_FileCmd_StartTimer();
+}
+
+/**
+ * Converts Windows-style separators to forward slashes so a single path
+ * configuration works on both operating systems. Win32 accepts "/" too, and
+ * Linux cannot open a path that still contains backslashes.
+ */
+void NMRiH_FileCmd_NormalizePath(char[] path, int maxlen)
+{
+	for (int i = 0; path[i] != '\0' && i < maxlen; i++)
+	{
+		if (path[i] == '\\')
+		{
+			path[i] = '/';
+		}
+	}
 }
 
 void NMRiH_FileCmd_StartTimer()
@@ -42,8 +69,9 @@ Action Timer_FileCmd(Handle timer)
 {
 	char path[PLATFORM_MAX_PATH];
 	g_cvFileCmdPath.GetString(path, sizeof(path));
+	NMRiH_FileCmd_NormalizePath(path, sizeof(path));
 
-	if (!FileExists(path))
+	if (path[0] == '\0' || !FileExists(path))
 	{
 		return Plugin_Continue;
 	}
@@ -52,6 +80,11 @@ Action Timer_FileCmd(Handle timer)
 
 	if (file == null)
 	{
+		if (g_cvFileCmdDebug.BoolValue)
+		{
+			PrintToServer("[FILECMD] WARNING: %s exists but could not be opened for reading (locked by another process?).", path);
+		}
+
 		return Plugin_Continue;
 	}
 
@@ -78,11 +111,20 @@ Action Timer_FileCmd(Handle timer)
 
 	file.Close();
 
+	// Clear the file so consumed commands are not executed again on the next
+	// tick. On Windows the writer may hold the file briefly; if the truncate
+	// fails we warn once instead of silently re-running the same commands.
 	File truncate = OpenFile(path, "w");
 
 	if (truncate != null)
 	{
 		truncate.Close();
+		g_bFileCmdTruncateWarned = false;
+	}
+	else if (!g_bFileCmdTruncateWarned)
+	{
+		PrintToServer("[FILECMD] WARNING: could not clear %s after %d command(s); it will be retried next second.", path, executed);
+		g_bFileCmdTruncateWarned = true;
 	}
 
 	if (executed > 0 && g_cvFileCmdDebug.BoolValue)
@@ -97,6 +139,7 @@ Action Cmd_FileCmd(int client, int args)
 {
 	char path[PLATFORM_MAX_PATH];
 	g_cvFileCmdPath.GetString(path, sizeof(path));
+	NMRiH_FileCmd_NormalizePath(path, sizeof(path));
 
 	if (args == 0)
 	{
@@ -109,7 +152,7 @@ Action Cmd_FileCmd(int client, int args)
 
 	if (StrEqual(arg1, "status", false))
 	{
-		ReplyToCommand(client, "[FILECMD] path=%s debug=%d active=%d", path, g_cvFileCmdDebug.IntValue, g_hFileCmdTimer != INVALID_HANDLE);
+		ReplyToCommand(client, "[FILECMD] path=%s debug=%d active=%d exists=%d", path, g_cvFileCmdDebug.IntValue, g_hFileCmdTimer != INVALID_HANDLE, FileExists(path));
 		return Plugin_Handled;
 	}
 
