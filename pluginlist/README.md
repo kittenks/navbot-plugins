@@ -80,3 +80,7 @@ Logs to a file every time a complete path cannot be built. Useful for finding pr
 ## NavBot Callouts
 
 [Go to page.](BOT_CALLOUTS.md)
+
+## NMRiH Support Plugins
+
+[Go to page.](NMRIH_SUPPORT.md)

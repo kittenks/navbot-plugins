@@ -1,0 +1,40 @@
+"Games"
+{
+	/* No More Room in Hell */
+	"nmrih"
+	{
+		"Signatures"
+		{
+			/* Locates the call that prints:
+			 *   "CAchievementMgr: failed to download stats from Steam, EResult %d\n"
+			 *
+			 * On servers launched with -insecure this always fails (EResult 8)
+			 * and spams the console after every map change and periodically.
+			 * The signature covers the instructions leading up to the CALL;
+			 * the CALL opcode itself (E8) sits right after it and is verified
+			 * at runtime before being NOPed.
+			 *
+			 * windows64:  lea  r8, [rip+fmt] ; mov dword [rsp+50], 0xFF39DFBA
+			 *             lea  rdx, [rsp+50] ; mov ecx, 1
+			 *             <call>            <- at signature offset 25
+			 *
+			 * windows:    push fmt           ; lea  eax, [ebp+8]
+			 *             mov  dword [ebp+8], 0xFF39DFBA
+			 *             push eax           ; push 1
+			 *             <call>             <- at signature offset 18
+			 *
+			 * Wildcards cover the rip-relative / absolute immediate operands.
+			 */
+			"AchievementStatsFailCall"
+			{
+				"library"	"server"
+				"windows"	"\x68\x2A\x2A\x2A\x2A\x8D\x45\x08\xC7\x45\x08\xBA\xDF\x39\xFF\x50\x6A\x01"
+				"windows64"	"\x4C\x8D\x05\x2A\x2A\x2A\x2A\xC7\x44\x24\x50\xBA\xDF\x39\xFF\x48\x8D\x54\x24\x50\xB9\x01\x00\x00\x00"
+			}
+		}
+		"Keys"
+		{
+			"Marker"	"nmrih_noachievespam_ok"
+		}
+	}
+}
