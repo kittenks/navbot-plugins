@@ -14,7 +14,9 @@
  *  - Backslashes in the configured path are converted to forward slashes
  *    before use. Both operating systems accept "/" as a separator, so a
  *    config written for one system keeps working on the other.
- *  - Absolute paths are still honored (e.g. D:/nmrih/cmd.txt on Windows).
+ *  - Absolute paths (drive letter or leading "/") are also honored. SourceMod
+ *    would otherwise prepend the game directory to them, so they are passed
+ *    with the "file://" prefix that makes FileExists/OpenFile skip the join.
  */
 
 #define FILE_CMD_MAX_LINE 1024
@@ -26,7 +28,7 @@ bool g_bFileCmdTruncateWarned = false;
 
 void NMRiH_FileCmd_OnPluginStart()
 {
-	g_cvFileCmdPath = CreateConVar("nm_filecmd_path", "cmd.txt", "Path of the file polled for console commands. Relative paths resolve against the game directory; backslashes are treated as forward slashes.", FCVAR_NONE);
+	g_cvFileCmdPath = CreateConVar("nm_filecmd_path", "cmd.txt", "Path of the file polled for console commands. Relative paths resolve against the game directory; absolute paths are used as-is; backslashes are treated as forward slashes.", FCVAR_NONE);
 	g_cvFileCmdDebug = CreateConVar("nm_filecmd_debug", "1", "Print executed file commands to the server console.", FCVAR_NONE);
 
 	RegAdminCmd("sm_filecmd", Cmd_FileCmd, ADMFLAG_ROOT, "sm_filecmd <command...> | sm_filecmd status");
@@ -54,6 +56,38 @@ void NMRiH_FileCmd_NormalizePath(char[] path, int maxlen)
 	}
 }
 
+/**
+ * True for Windows drive paths (D:\...), UNC paths (\\server\share) and
+ * POSIX absolute paths (/...).
+ */
+bool NMRiH_FileCmd_IsAbsolute(const char[] path)
+{
+	if (path[0] == '/' || path[0] == '\\')
+	{
+		return true;
+	}
+
+	// Drive letter followed by a separator, e.g. "D:/..." or "D:\...".
+	return (path[0] != '\0' && path[1] == ':' && (path[2] == '/' || path[2] == '\\'));
+}
+
+/**
+ * SourceMod's FileExists/OpenFile prepend the game directory to the path
+ * unconditionally; the "file://" prefix makes them use the path as-is.
+ * Relative paths are returned unchanged so they resolve against the game
+ * directory on every platform.
+ */
+void NMRiH_FileCmd_ResolvePath(const char[] path, char[] resolved, int maxlen)
+{
+	if (strncmp(path, "file://", 7) == 0 || !NMRiH_FileCmd_IsAbsolute(path))
+	{
+		strcopy(resolved, maxlen, path);
+		return;
+	}
+
+	Format(resolved, maxlen, "file://%s", path);
+}
+
 void NMRiH_FileCmd_StartTimer()
 {
 	if (g_hFileCmdTimer != INVALID_HANDLE)
@@ -71,12 +105,20 @@ Action Timer_FileCmd(Handle timer)
 	g_cvFileCmdPath.GetString(path, sizeof(path));
 	NMRiH_FileCmd_NormalizePath(path, sizeof(path));
 
-	if (path[0] == '\0' || !FileExists(path))
+	if (path[0] == '\0')
 	{
 		return Plugin_Continue;
 	}
 
-	File file = OpenFile(path, "r");
+	char resolved[PLATFORM_MAX_PATH];
+	NMRiH_FileCmd_ResolvePath(path, resolved, sizeof(resolved));
+
+	if (!FileExists(resolved))
+	{
+		return Plugin_Continue;
+	}
+
+	File file = OpenFile(resolved, "r");
 
 	if (file == null)
 	{
@@ -114,7 +156,7 @@ Action Timer_FileCmd(Handle timer)
 	// Clear the file so consumed commands are not executed again on the next
 	// tick. On Windows the writer may hold the file briefly; if the truncate
 	// fails we warn once instead of silently re-running the same commands.
-	File truncate = OpenFile(path, "w");
+	File truncate = OpenFile(resolved, "w");
 
 	if (truncate != null)
 	{
@@ -152,7 +194,9 @@ Action Cmd_FileCmd(int client, int args)
 
 	if (StrEqual(arg1, "status", false))
 	{
-		ReplyToCommand(client, "[FILECMD] path=%s debug=%d active=%d exists=%d", path, g_cvFileCmdDebug.IntValue, g_hFileCmdTimer != INVALID_HANDLE, FileExists(path));
+		char resolved[PLATFORM_MAX_PATH];
+		NMRiH_FileCmd_ResolvePath(path, resolved, sizeof(resolved));
+		ReplyToCommand(client, "[FILECMD] path=%s debug=%d active=%d exists=%d", path, g_cvFileCmdDebug.IntValue, g_hFileCmdTimer != INVALID_HANDLE, FileExists(resolved));
 		return Plugin_Handled;
 	}
 
