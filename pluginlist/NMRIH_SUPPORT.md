@@ -27,6 +27,23 @@ modify GameRules state or force objective completion during normal play.
 | `nmrih_diag.sp` | General NMRiH bot diagnostic commands. |
 | `nmsr_relocate.sp` | Bot relocation helper used during health-station / supply-point analysis. |
 
+## File Command Channel
+
+`nmrih.sp` polls a plain text file and executes each line as a server
+command, which gives the headless (cdb) test server a reliable input channel
+when no console is attached.
+
+- Default path: `cmd.txt`, resolved by SourceMod against the game directory
+  on every platform (`D:\nmrih\nmrih\cmd.txt` on the Windows test server,
+  `<install>/nmrih/cmd.txt` on Linux).
+- Override with `nm_filecmd_path`. Absolute paths are honored, and
+  backslashes are converted to forward slashes automatically so a config
+  written for one operating system also works on the other.
+- `nm_filecmd_debug 1` prints executed lines; `sm_filecmd status` shows the
+  effective path and whether the poll timer is active.
+- Lines starting with `//` are comments. The file is cleared after each poll
+  so commands never repeat.
+
 ## Victory Reporting
 
 NMRiH extraction maps report victory through `extraction_complete` and
