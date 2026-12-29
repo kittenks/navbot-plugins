@@ -143,3 +143,4 @@ jobs:
           path: |
             build/package/*
       
+# touched to register workflows on fork
