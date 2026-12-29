@@ -411,7 +411,10 @@ public Action OnNpcTakeDamage(int victim, int &attacker, int &inflictor, float &
 
 				float dist = -1.0;
 				float aeye[3], vorg[3];
-				if (GetClientEyePosition(attacker, aeye) && GetEntPropVector(victim, Prop_Send, "m_vecOrigin", vorg))
+				// SM 1.13 treats these as void returns, so they cannot be chained
+				// with && in a condition; call them as separate statements.
+				GetClientEyePosition(attacker, aeye);
+				if (GetEntPropVector(victim, Prop_Send, "m_vecOrigin", vorg))
 				{
 					dist = GetVectorDistance(aeye, vorg);
 				}
@@ -563,11 +566,11 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 
 			float dist = -1.0;
 			float vorg[3], zorg[3];
-			if (GetEntPropVector(client, Prop_Send, "m_vecOrigin", vorg) &&
-				GetEntPropVector(killerEnt, Prop_Send, "m_vecOrigin", zorg))
-			{
-				dist = GetVectorDistance(vorg, zorg);
-			}
+			// SM 1.13: GetEntPropVector is a void native, so it cannot be used as
+			// a boolean expression; read both origins unconditionally.
+			GetEntPropVector(client, Prop_Send, "m_vecOrigin", vorg);
+			GetEntPropVector(killerEnt, Prop_Send, "m_vecOrigin", zorg);
+			dist = GetVectorDistance(vorg, zorg);
 
 			char dtxt[24];
 			GetDamageTypeText(g_iPlLastDmgType[client], dtxt, sizeof(dtxt));
