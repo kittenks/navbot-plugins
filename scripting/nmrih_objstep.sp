@@ -22,6 +22,31 @@ public Plugin myinfo = {
 	url = ""
 };
 
+// --- NavBot extension bridge (optional) ---------------------------------------
+// The NavBot extension pins the objective chain to the boundary the game has
+// active and needs that name to target its ObjectiveComplete input. It gets it
+// from this plugin's OnObjectiveBegin / OnObjectiveEnd output hooks through the
+// native below - the extension reads no plugin convar. Declared locally so the
+// plugin compiles against any NavBot include set, and marked optional in
+// AskPluginLoad2 so it still runs when the extension is absent.
+methodmap NavBotNMRIHModInterface
+{
+	public static native void SetActiveObjectiveBoundary(const char[] name);
+	public static native void ClearActiveObjectiveBoundary(const char[] name);
+};
+
+public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
+{
+	MarkNativeAsOptional("NavBotNMRIHModInterface.SetActiveObjectiveBoundary");
+	MarkNativeAsOptional("NavBotNMRIHModInterface.ClearActiveObjectiveBoundary");
+	return APLRes_Success;
+}
+
+static bool NavBotBridgeAvailable()
+{
+	return GetFeatureStatus(FeatureType_Native, "NavBotNMRIHModInterface.SetActiveObjectiveBoundary") == FeatureStatus_Available;
+}
+
 char g_szMap[64];
 int  g_iEscaped = 0;
 int  g_iExtractState = 0;
@@ -69,6 +94,8 @@ public void Obj_OnBegin(const char[] output, int caller, int activator, float de
 		return;
 	g_iActiveEnt = caller;
 	g_cvObjActive.SetString(name, true);
+	if (NavBotBridgeAvailable())
+		NavBotNMRIHModInterface.SetActiveObjectiveBoundary(name);
 	PrintToServer("[NMSR] OBJ BEGIN #%d \"%s\"", caller, name);
 }
 
@@ -82,6 +109,10 @@ public void Obj_OnEnd(const char[] output, int caller, int activator, float dela
 		name[0] = '\0';
 		if (caller >= 1 && IsValidEntity(caller) && HasEntProp(caller, Prop_Data, "m_iName"))
 			GetEntPropString(caller, Prop_Data, "m_iName", name, sizeof(name));
+		// Mirror the clear into the extension (it only clears while the name
+		// still matches the boundary it has recorded).
+		if (NavBotBridgeAvailable())
+			NavBotNMRIHModInterface.ClearActiveObjectiveBoundary(name);
 		PrintToServer("[NMSR] OBJ END   #%d \"%s\"", caller, name);
 	}
 }
