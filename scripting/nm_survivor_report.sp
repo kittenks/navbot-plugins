@@ -414,10 +414,8 @@ public Action OnNpcTakeDamage(int victim, int &attacker, int &inflictor, float &
 				// SM 1.13 treats these as void returns, so they cannot be chained
 				// with && in a condition; call them as separate statements.
 				GetClientEyePosition(attacker, aeye);
-				if (GetEntPropVector(victim, Prop_Send, "m_vecOrigin", vorg))
-				{
-					dist = GetVectorDistance(aeye, vorg);
-				}
+				GetEntPropVector(victim, Prop_Send, "m_vecOrigin", vorg);
+				dist = GetVectorDistance(aeye, vorg);
 
 				PrintToServer("[NMSR] KILL %s -> npc#%d class=%s weapon=%s dist=%.0f | kills=%d total=%d alive=%d",
 					tag, victim, vcls[0] != '\0' ? vcls : "unknown", wname, dist,
