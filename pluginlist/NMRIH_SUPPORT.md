@@ -13,8 +13,7 @@ modify GameRules state or force objective completion during normal play.
    `addons/sourcemod/gamedata/navbot.games/game.nmrih.txt`.
 2. Compile the `.sp` sources below with SourceMod 1.12+ (`spcomp -i <navbot>/scripting/include nmrih.sp`)
    or download the artifacts produced by `.github/workflows/compile_plugins.yml`.
-3. Place the compiled `.smx` files in `addons/sourcemod/plugins/` and
-   `nmrih_noachievespam.txt` in `addons/sourcemod/gamedata/`.
+3. Place the compiled `.smx` files in `addons/sourcemod/plugins/`.
 
 ## Plugins
 
@@ -41,9 +40,8 @@ transcribed consistently without inventing round state.
 
 ## Gamedata
 
-`gamedata/nmrih_noachievespam.txt` suppresses repeated Steam achievement
-notices when server cheats are enabled. Extension vtable slot definitions live
-in `gamedata/navbot.games/game.nmrih.txt` inside the NavBot extension package;
+Extension vtable slot definitions live in
+`gamedata/navbot.games/game.nmrih.txt` inside the NavBot extension package;
 SourceMod's own `sdkhooks.games/game.nmrih.txt` and
 `sdktools.games/game.nmrih.txt` are used as fallbacks.
 
