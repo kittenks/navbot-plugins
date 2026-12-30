@@ -259,10 +259,11 @@ public Action Timer_WarpInto(Handle timer, any data)
 
 	GetEntPropVector(ent, Prop_Send, "m_vecOrigin", pos);
 
-	// Brush model origins are often far from the brush's actual center (for
-	// objective17's *27 the origin is <-534 896 640> while the volume center is
-	// <-408 1128 664>). Aim at the center of the collision bounds, and park the
-	// survivor above the brush first so the second teleport always produces a
+	// Use m_vecOrigin, not the bounding-box center: several completion brushes
+	// (objective09's *180 at origin <3392 1803 748> with bbox center
+	// <3277 2653 748>) are non-rectangular, so the bbox center lies outside the
+	// actual solid hull and a bot warped there never touches them. Park the
+	// survivor above the origin first so the second teleport always produces a
 	// fresh StartTouch even if they were already inside the volume.
 	float mins[3], maxs[3];
 
@@ -270,9 +271,6 @@ public Action Timer_WarpInto(Handle timer, any data)
 	{
 		GetEntPropVector(ent, Prop_Send, "m_vecMins", mins);
 		GetEntPropVector(ent, Prop_Send, "m_vecMaxs", maxs);
-		pos[0] += (mins[0] + maxs[0]) * 0.5;
-		pos[1] += (mins[1] + maxs[1]) * 0.5;
-		pos[2] += (mins[2] + maxs[2]) * 0.5;
 	}
 
 	for (int c = 1; c <= MaxClients; ++c)
