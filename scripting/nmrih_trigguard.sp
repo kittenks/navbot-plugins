@@ -381,7 +381,12 @@ static bool ReleaseGuard(int i)
 	// round start while the disabled flag survives.
 	if (EntIsDisabled(ent))
 	{
-		SetEntProp(ent, Prop_Data, "m_bDisabled", 0);
+		// A full Disable/Enable input cycle is required: CBaseTrigger::Enable
+		// only calls PhysicsTouchTriggers() when it has to re-add
+		// FSOLID_TRIGGER, so clearing m_bDisabled directly leaves the physics
+		// overlap list stale and a survivor already in the brush never fires it.
+		AcceptEntityInput(ent, "Disable");
+		AcceptEntityInput(ent, "Enable");
 		return true;
 	}
 
