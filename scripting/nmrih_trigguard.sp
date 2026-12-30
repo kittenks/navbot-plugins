@@ -259,6 +259,22 @@ public Action Timer_WarpInto(Handle timer, any data)
 
 	GetEntPropVector(ent, Prop_Send, "m_vecOrigin", pos);
 
+	// Brush model origins are often far from the brush's actual center (for
+	// objective17's *27 the origin is <-534 896 640> while the volume center is
+	// <-408 1128 664>). Aim at the center of the collision bounds, and park the
+	// survivor above the brush first so the second teleport always produces a
+	// fresh StartTouch even if they were already inside the volume.
+	float mins[3], maxs[3];
+
+	if (HasEntProp(ent, Prop_Send, "m_vecMins") && HasEntProp(ent, Prop_Send, "m_vecMaxs"))
+	{
+		GetEntPropVector(ent, Prop_Send, "m_vecMins", mins);
+		GetEntPropVector(ent, Prop_Send, "m_vecMaxs", maxs);
+		pos[0] += (mins[0] + maxs[0]) * 0.5;
+		pos[1] += (mins[1] + maxs[1]) * 0.5;
+		pos[2] += (mins[2] + maxs[2]) * 0.5;
+	}
+
 	for (int c = 1; c <= MaxClients; ++c)
 	{
 		if (!IsClientInGame(c) || !IsPlayerAlive(c))
@@ -266,12 +282,43 @@ public Action Timer_WarpInto(Handle timer, any data)
 			continue;
 		}
 
-		TeleportEntity(c, pos, NULL_VECTOR, NULL_VECTOR);
+		float outside[3];
+		outside[0] = pos[0];
+		outside[1] = pos[1];
+		outside[2] = pos[2] + (maxs[2] - mins[2]) + 128.0;
+		TeleportEntity(c, outside, NULL_VECTOR, NULL_VECTOR);
+
+		DataPack dp = new DataPack();
+		dp.WriteCell(c);
+		dp.WriteFloat(pos[0]);
+		dp.WriteFloat(pos[1]);
+		dp.WriteFloat(pos[2]);
+		CreateTimer(0.3, Timer_WarpIntoTouch, dp, TIMER_FLAG_NO_MAPCHANGE);
+
 		PrintToServer("[GUARD] warped client %d into \"%s\" at (%.0f %.0f %.0f)",
 			c, g_szBoundary[i], pos[0], pos[1], pos[2]);
 		break;
 	}
 
+	return Plugin_Stop;
+}
+
+public Action Timer_WarpIntoTouch(Handle timer, DataPack dp)
+{
+	dp.Reset();
+	int c = dp.ReadCell();
+	float pos[3];
+	pos[0] = dp.ReadFloat();
+	pos[1] = dp.ReadFloat();
+	pos[2] = dp.ReadFloat();
+	delete dp;
+
+	if (!g_bArmed || c < 1 || c > MaxClients || !IsClientInGame(c) || !IsPlayerAlive(c))
+	{
+		return Plugin_Stop;
+	}
+
+	TeleportEntity(c, pos, NULL_VECTOR, NULL_VECTOR);
 	return Plugin_Stop;
 }
 
@@ -308,7 +355,12 @@ static void HoldGuard(int i)
 
 	if (!EntIsDisabled(ent))
 	{
-		AcceptEntityInput(ent, "Disable");
+		// Set the flag directly instead of firing the Disable input: on SDK2013
+		// trigger_once, Disable/Enable also tears down and rebuilds brush
+		// solidity, and a rebuilt trigger never generated StartTouch again even
+		// while m_bDisabled was 0. CBaseTrigger::Touch checks m_bDisabled first,
+		// so toggling the flag alone holds the brush without breaking its touch.
+		SetEntProp(ent, Prop_Data, "m_bDisabled", 1);
 	}
 }
 
@@ -329,7 +381,7 @@ static bool ReleaseGuard(int i)
 	// round start while the disabled flag survives.
 	if (EntIsDisabled(ent))
 	{
-		AcceptEntityInput(ent, "Enable");
+		SetEntProp(ent, Prop_Data, "m_bDisabled", 0);
 		return true;
 	}
 
@@ -458,12 +510,16 @@ public Action Cmd_Dump(int client, int args)
 			GetEntPropString(ent, Prop_Data, "m_iName", tn, sizeof(tn));
 		}
 
-		PrintToServer("[GUARD-DUMP] ent=%d org=(%.0f %.0f %.0f) ctr=(%.0f %.0f %.0f) dis=%d tn=\"%s\"",
+		int solid = GetEntProp(ent, Prop_Data, "m_nSolidType");
+		int flags = GetEntProp(ent, Prop_Data, "m_usSolidFlags");
+
+		PrintToServer("[GUARD-DUMP] ent=%d org=(%.0f %.0f %.0f) ctr=(%.0f %.0f %.0f) mins=(%.0f %.0f %.0f) maxs=(%.0f %.0f %.0f) dis=%d solid=%d flags=%d tn=\"%s\"",
 			ent, org[0], org[1], org[2],
 			org[0] + (mins[0] + maxs[0]) * 0.5,
 			org[1] + (mins[1] + maxs[1]) * 0.5,
 			org[2] + (mins[2] + maxs[2]) * 0.5,
-			EntIsDisabled(ent) ? 1 : 0, tn);
+			mins[0], mins[1], mins[2], maxs[0], maxs[1], maxs[2],
+			EntIsDisabled(ent) ? 1 : 0, solid, flags, tn);
 		shown++;
 	}
 
