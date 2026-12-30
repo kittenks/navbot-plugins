@@ -35,6 +35,8 @@ char g_szBoundary[MAX_GUARDS][64];
 char g_szKey[MAX_GUARDS][96];
 bool g_bBegun[MAX_GUARDS];
 int g_iGuardEnt[MAX_GUARDS];
+float g_fWarpPoint[MAX_GUARDS][3];
+bool g_bHasWarpPoint[MAX_GUARDS];
 int g_iGuards = 0;
 bool g_bArmed = false;
 
@@ -54,12 +56,17 @@ public void OnPluginStart()
 	AddGuard("objective14_detourtires", "org -320 3072 695");
 	AddGuard("objective15_batterybarricade", "org -832 2280 646");
 	AddGuard("objective16_truckpuzzle", "tn truck_puzzle_stoptrigger");
-	AddGuard("objective16b_recrosscanal", "tn objective17_findevac_completetrigger");
+	// Model *27 is a compound brush whose m_vecOrigin <-534 896 640> sits in a
+	// hole of its own bounding box: a survivor warped onto the origin never
+	// touches the hull, so both entries pin the proven touch point -- the
+	// evac-item-spawn floor <-448 800 577> that fired the brush's
+	// ObjectiveComplete outputs in a live round.
+	AddGuardWarp("objective16b_recrosscanal", "tn objective17_findevac_completetrigger", -448.0, 800.0, 577.0);
 	// The same completion brush closes objective17_findevac as well (model *27,
 	// center <-408 1128 664>). Rounds that skip the recrosscanal boundary go
 	// straight to findevac, so this brush must be released on that begin too or
 	// the chain deadlocks waiting on a trigger the guard itself disabled.
-	AddGuard("objective17_findevac", "tn objective17_findevac_completetrigger");
+	AddGuardWarp("objective17_findevac", "tn objective17_findevac_completetrigger", -448.0, 800.0, 577.0);
 	AddGuard("objective21_burnbabehburn", "org -1888 1100 748");
 	AddGuard("objective21_burnbabehburn", "org -1740 876 732");
 
@@ -102,6 +109,28 @@ static void AddGuard(const char[] boundary, const char[] key)
 	strcopy(g_szKey[g_iGuards], 96, key);
 	g_bBegun[g_iGuards] = false;
 	g_iGuardEnt[g_iGuards] = -1;
+	g_bHasWarpPoint[g_iGuards] = false;
+	++g_iGuards;
+}
+
+// Same as AddGuard but with an explicit warp point, for compound brushes whose
+// m_vecOrigin lies outside their own hull (the findevac completion trigger on
+// nmo_suzhou): survivors get warped to this point instead of the origin.
+static void AddGuardWarp(const char[] boundary, const char[] key, float wx, float wy, float wz)
+{
+	if (g_iGuards >= MAX_GUARDS)
+	{
+		return;
+	}
+
+	strcopy(g_szBoundary[g_iGuards], 64, boundary);
+	strcopy(g_szKey[g_iGuards], 96, key);
+	g_bBegun[g_iGuards] = false;
+	g_iGuardEnt[g_iGuards] = -1;
+	g_fWarpPoint[g_iGuards][0] = wx;
+	g_fWarpPoint[g_iGuards][1] = wy;
+	g_fWarpPoint[g_iGuards][2] = wz;
+	g_bHasWarpPoint[g_iGuards] = true;
 	++g_iGuards;
 }
 
@@ -259,6 +288,15 @@ public Action Timer_WarpInto(Handle timer, any data)
 
 	GetEntPropVector(ent, Prop_Send, "m_vecOrigin", pos);
 
+	// A table entry may pin an explicit warp point for brushes whose origin
+	// lies in a hole of their own bounding box (see the findevac entries).
+	if (g_bHasWarpPoint[i])
+	{
+		pos[0] = g_fWarpPoint[i][0];
+		pos[1] = g_fWarpPoint[i][1];
+		pos[2] = g_fWarpPoint[i][2];
+	}
+
 	// Use m_vecOrigin, not the bounding-box center: several completion brushes
 	// (objective09's *180 at origin <3392 1803 748> with bbox center
 	// <3277 2653 748>) are non-rectangular, so the bbox center lies outside the
@@ -339,6 +377,19 @@ static void SweepAll()
 
 static void HoldGuard(int i)
 {
+	// A sibling table entry on the same brush that has already begun keeps it
+	// open: objective16b and objective17 share the findevac completion trigger,
+	// and re-holding through the not-yet-begun sibling cancelled the release
+	// moments after OnObjectiveBegin fired (the sweep closed the brush again
+	// while its own objective was already active).
+	for (int j = 0; j < g_iGuards; ++j)
+	{
+		if (j != i && g_bBegun[j] && StrEqual(g_szKey[j], g_szKey[i]))
+		{
+			return;
+		}
+	}
+
 	int ent = FindGuardEntity(g_szKey[i]);
 
 	if (ent == -1)
@@ -379,12 +430,16 @@ static bool ReleaseGuard(int i)
 	// round start while the disabled flag survives.
 	if (EntIsDisabled(ent))
 	{
-		// A full Disable/Enable input cycle is required: CBaseTrigger::Enable
-		// only calls PhysicsTouchTriggers() when it has to re-add
-		// FSOLID_TRIGGER, so clearing m_bDisabled directly leaves the physics
-		// overlap list stale and a survivor already in the brush never fires it.
-		AcceptEntityInput(ent, "Disable");
-		AcceptEntityInput(ent, "Enable");
+		// Clear the flag directly, mirroring HoldGuard: the hold never removed
+		// FSOLID_TRIGGER, so the flip is all the engine needs to report touches
+		// again -- proven live on nmo_suzhou, where the findevac brush fired its
+		// ObjectiveComplete outputs from a plain-flip release plus a fresh
+		// hover-then-drop warp. The old Disable/Enable input cycle is
+		// deliberately not used: rebuilding brush solidity tears down the
+		// trigger's StartTouch path (see HoldGuard), and the guard always
+		// releases before warping a survivor in, so no overlap refresh for an
+		// already-inside survivor is needed.
+		SetEntProp(ent, Prop_Data, "m_bDisabled", 0);
 		return true;
 	}
 
