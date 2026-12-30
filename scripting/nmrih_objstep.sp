@@ -60,6 +60,7 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_nmsr_findent", Cmd_FindEnt, "find entity by targetname substring");
 	RegConsoleCmd("sm_nmsr_objstep", Cmd_ObjStep, "send a native input (default Complete) to an objective boundary");
 	RegConsoleCmd("sm_nmsr_warp", Cmd_Warp, "warp a bot to world coordinates (diagnostic)");
+	RegConsoleCmd("sm_nmsr_carry", Cmd_Carry, "dump carry/use state of an entity and all players");
 	HookEventEx("extraction_complete", Event_ExtractionComplete, EventHookMode_Post);
 	HookEventEx("player_extracted", Event_PlayerExtracted, EventHookMode_Post);
 	HookEventEx("round_end", Event_RoundEnd, EventHookMode_Post);
@@ -279,6 +280,87 @@ public Action Cmd_Warp(int client, int args)
 	}
 	TeleportEntity(target, pos, NULL_VECTOR, NULL_VECTOR);
 	ReplyToCommand(client, "[NMSR] WARP client=%d pos=(%.0f %.0f %.0f)", target, pos[0], pos[1], pos[2]);
+	return Plugin_Handled;
+}
+
+public Action Cmd_Carry(int client, int args)
+{
+	if (args < 1)
+	{
+		ReplyToCommand(client, "[NMSR] usage: sm_nmsr_carry <entity index>");
+		return Plugin_Handled;
+	}
+
+	char a[32];
+	GetCmdArg(1, a, sizeof(a));
+	int ent = StringToInt(a);
+
+	if (ent < 1 || !IsValidEntity(ent))
+	{
+		ReplyToCommand(client, "[NMSR] CARRY invalid entity %d", ent);
+		return Plugin_Handled;
+	}
+
+	char cls[64];
+	GetEntityClassname(ent, cls, sizeof(cls));
+
+	float org[3];
+	GetEntPropVector(ent, Prop_Data, "m_vecAbsOrigin", org);
+
+	int carrier = -2;
+
+	if (HasEntProp(ent, Prop_Send, "m_hCarryingPlayer"))
+	{
+		carrier = GetEntPropEnt(ent, Prop_Send, "m_hCarryingPlayer");
+	}
+	else if (HasEntProp(ent, Prop_Data, "m_hCarryingPlayer"))
+	{
+		carrier = GetEntPropEnt(ent, Prop_Data, "m_hCarryingPlayer");
+	}
+
+	int owner = -2;
+
+	if (HasEntProp(ent, Prop_Send, "m_hOwnerEntity"))
+	{
+		owner = GetEntPropEnt(ent, Prop_Send, "m_hOwnerEntity");
+	}
+
+	// moveparent (m_pParent): a prop actually held by a player is parented to
+	// them; this is the attachment indicator the carry belief needs.
+	int parent = -2;
+
+	if (HasEntProp(ent, Prop_Data, "m_pParent"))
+	{
+		parent = GetEntPropEnt(ent, Prop_Data, "m_pParent");
+	}
+
+	ReplyToCommand(client, "[NMSR] CARRY ent=%d class=%s origin=(%.0f %.0f %.0f) carrying=%d owner=%d parent=%d",
+		ent, cls, org[0], org[1], org[2], carrier, owner, parent);
+
+	for (int c = 1; c <= MaxClients; ++c)
+	{
+		if (!IsClientInGame(c))
+		{
+			continue;
+		}
+
+		int useent = -2;
+
+		if (HasEntProp(c, Prop_Data, "m_hUseEntity"))
+		{
+			useent = GetEntPropEnt(c, Prop_Data, "m_hUseEntity");
+		}
+		else if (HasEntProp(c, Prop_Send, "m_hUseEntity"))
+		{
+			useent = GetEntPropEnt(c, Prop_Send, "m_hUseEntity");
+		}
+
+		if (useent != -2 && useent != -1)
+		{
+			ReplyToCommand(client, "[NMSR] CARRY player=%d useent=%d", c, useent);
+		}
+	}
+
 	return Plugin_Handled;
 }
 
