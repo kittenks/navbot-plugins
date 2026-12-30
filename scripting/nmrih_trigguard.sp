@@ -55,10 +55,16 @@ public void OnPluginStart()
 	AddGuard("objective15_batterybarricade", "org -832 2280 646");
 	AddGuard("objective16_truckpuzzle", "tn truck_puzzle_stoptrigger");
 	AddGuard("objective16b_recrosscanal", "tn objective17_findevac_completetrigger");
+	// The same completion brush closes objective17_findevac as well (model *27,
+	// center <-408 1128 664>). Rounds that skip the recrosscanal boundary go
+	// straight to findevac, so this brush must be released on that begin too or
+	// the chain deadlocks waiting on a trigger the guard itself disabled.
+	AddGuard("objective17_findevac", "tn objective17_findevac_completetrigger");
 	AddGuard("objective21_burnbabehburn", "org -1888 1100 748");
 	AddGuard("objective21_burnbabehburn", "org -1740 876 732");
 
 	RegConsoleCmd("sm_guard_status", Cmd_Status, "show the objective trigger guard state");
+	RegConsoleCmd("sm_guard_dump", Cmd_Dump, "dump all trigger_once origins and centers");
 
 	HookEntityOutput("nmrih_objective_boundary", "OnObjectiveBegin", Guard_OnObjectiveBegin);
 
@@ -368,10 +374,12 @@ static int FindGuardEntity(const char[] key)
 		return -1;
 	}
 
-	if (strncmp(key, "org ", 4) != 0)
+	if (strncmp(key, "org ", 4) != 0 && strncmp(key, "ctr ", 4) != 0)
 	{
 		return -1;
 	}
+
+	bool bycenter = (key[0] == 'c');
 
 	char parts[4][24];
 
@@ -397,14 +405,70 @@ static int FindGuardEntity(const char[] key)
 		float org[3];
 		GetEntPropVector(ent, Prop_Send, "m_vecOrigin", org);
 
-		if (FloatAbs(org[0] - want[0]) <= 1.0 && FloatAbs(org[1] - want[1]) <= 1.0
-			&& FloatAbs(org[2] - want[2]) <= 1.0)
+		if (bycenter)
+		{
+			float mins[3], maxs[3];
+
+			if (HasEntProp(ent, Prop_Send, "m_vecMins") && HasEntProp(ent, Prop_Send, "m_vecMaxs"))
+			{
+				GetEntPropVector(ent, Prop_Send, "m_vecMins", mins);
+				GetEntPropVector(ent, Prop_Send, "m_vecMaxs", maxs);
+				org[0] += (mins[0] + maxs[0]) * 0.5;
+				org[1] += (mins[1] + maxs[1]) * 0.5;
+				org[2] += (mins[2] + maxs[2]) * 0.5;
+			}
+		}
+
+		if (FloatAbs(org[0] - want[0]) <= 2.0 && FloatAbs(org[1] - want[1]) <= 2.0
+			&& FloatAbs(org[2] - want[2]) <= 2.0)
 		{
 			return ent;
 		}
 	}
 
 	return -1;
+}
+
+public Action Cmd_Dump(int client, int args)
+{
+	int ent = -1;
+	int shown = 0;
+
+	while ((ent = FindEntityByClassname(ent, "trigger_once")) != -1)
+	{
+		float org[3] = { 0.0, 0.0, 0.0 };
+		float mins[3] = { 0.0, 0.0, 0.0 };
+		float maxs[3] = { 0.0, 0.0, 0.0 };
+		char tn[64];
+		tn[0] = '\0';
+
+		if (HasEntProp(ent, Prop_Send, "m_vecOrigin"))
+		{
+			GetEntPropVector(ent, Prop_Send, "m_vecOrigin", org);
+		}
+
+		if (HasEntProp(ent, Prop_Send, "m_vecMins") && HasEntProp(ent, Prop_Send, "m_vecMaxs"))
+		{
+			GetEntPropVector(ent, Prop_Send, "m_vecMins", mins);
+			GetEntPropVector(ent, Prop_Send, "m_vecMaxs", maxs);
+		}
+
+		if (HasEntProp(ent, Prop_Data, "m_iName"))
+		{
+			GetEntPropString(ent, Prop_Data, "m_iName", tn, sizeof(tn));
+		}
+
+		PrintToServer("[GUARD-DUMP] ent=%d org=(%.0f %.0f %.0f) ctr=(%.0f %.0f %.0f) dis=%d tn=\"%s\"",
+			ent, org[0], org[1], org[2],
+			org[0] + (mins[0] + maxs[0]) * 0.5,
+			org[1] + (mins[1] + maxs[1]) * 0.5,
+			org[2] + (mins[2] + maxs[2]) * 0.5,
+			EntIsDisabled(ent) ? 1 : 0, tn);
+		shown++;
+	}
+
+	PrintToServer("[GUARD-DUMP] total=%d", shown);
+	return Plugin_Handled;
 }
 
 public Action Cmd_Status(int client, int args)
