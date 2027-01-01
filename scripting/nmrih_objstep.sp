@@ -124,12 +124,21 @@ public void OnMapStart()
 	g_iEscaped = 0;
 	g_iExtractState = 0;
 	g_bWinLogged = false;
+	// The previous map's active boundary must not leak into this one: the
+	// extension clears its own copy on map start, so drop the matching convar
+	// and entity handle here too (chain_auto reads the convar as a fallback).
+	g_cvObjActive.SetString("", true);
+	g_iActiveEnt = 0;
 }
 
 public void Event_RoundBegin(Event event, const char[] name, bool dontBroadcast)
 {
 	g_bWinLogged = false;
 	g_iEscaped = 0;
+	// Rounds restart the objective chain; mirror the extension's round_start
+	// reset so the published active boundary never outlives its objective.
+	g_cvObjActive.SetString("", true);
+	g_iActiveEnt = 0;
 }
 
 static void LogWin(const char[] tag, int alive, int escaped)
